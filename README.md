@@ -31,9 +31,36 @@ npm run build
 ## Implementation choices
 
 - Persistence is in memory; no database is required.
-- Persisted and returned timestamps are UTC ISO strings. `businessDate` is calculated from the POI's IANA timezone, including DST behavior.
-- Money is stored as integer minor units. Decimal arithmetic is used for quantity multiplication and percentage vouchers; discounts round half up to the nearest minor unit.
 - Settlement occurs on the second order poll after acquisition. The invoice amount is the post-discount amount.
+
+### Date and time
+
+- Every persisted and returned timestamp uses `Date.toISOString()`, so it is
+  UTC with the ISO `Z` suffix. This includes order creation/update times,
+  invoice issuance, and odometer updates.
+- Each POI stores an IANA timezone: `Europe/Berlin` for Germany,
+  `Europe/Warsaw` for Poland, and `Europe/Bucharest` for Romania.
+- The order's `businessDate` is a date-only value derived from the UTC
+  creation instant with `Intl.DateTimeFormat` and that POI timezone. The
+  conversion uses the timezone database rather than a fixed offset, so winter
+  and summer DST offsets are handled correctly for all three zones. The test
+  covers Warsaw's spring DST boundary; the same conversion serves the Berlin
+  and Bucharest fixtures.
+
+### Money and discounts
+
+- All stored, compared, and calculated money values use integer minor units.
+  `quantity` may be fractional because it represents a physical quantity, but
+  prices, totals, discounts, amounts due, and invoice amounts are integers.
+- `decimal.js` performs quantity multiplication and voucher calculations so
+  binary floating-point arithmetic never determines a money result.
+- A request may provide `voucherPercent` from 0 to 100. The implementation
+  calculates `discountAmountMinor` as `amountMinor * percent / 100`, then
+  calculates `amountDueMinor` by subtraction.
+- Both quantity totals and percentage discounts round to the nearest minor
+  unit using decimal.js `ROUND_HALF_UP`: an exact `.5` rounds away from zero.
+  For example, `175 * 0.1` becomes `18` minor units, and 10% of `315` becomes
+  `32` minor units.
 
 ## Scope
 
