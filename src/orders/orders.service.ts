@@ -1,11 +1,17 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { PoiService } from '../poi/poi.service';
-import { saveIdempotent, getIdempotent } from '../shared/domain/idempotency';
+import {
+  getIdempotencyEntry,
+  getIdempotent,
+  saveIdempotencyEntry,
+  saveIdempotent,
+} from '../shared/domain/idempotency';
 import {
   Currency,
   multiplyMinor,
@@ -14,6 +20,7 @@ import {
 import { OrderStatus } from '../shared/domain/order-status';
 import { localCalendarDate, nowIso } from '../shared/utils/timezone';
 import { CreateOrderDto } from './dto/create-order.dto';
+import { PreauthDto } from './dto/preauth.dto';
 import { OrdersStore } from './store/orders.store';
 import { Order } from './models/order.model';
 
@@ -83,26 +90,63 @@ export class OrdersService {
     return order;
   }
 
-  preAuthorize(orderId: string, idempotencyKey?: string) {
-    if (idempotencyKey) {
-      const cached = getIdempotent<Order>(
-        `preauth:${orderId}:${idempotencyKey}`,
+  preAuthorize(orderId: string, dto: PreauthDto) {
+    const order = this.findById(orderId);
+    const poi = this.poiService.findById(order.poiId);
+    const amountMinor = dto.amountMinor ?? order.amountDueMinor;
+    const vehicleId = dto.vehicleId ?? order.vehicleId ?? `order:${order.id}`;
+    const businessDate = localCalendarDate(nowIso(), poi.timezone);
+    const idempotencyKey = dto.idempotencyKey;
+
+    if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) {
+      throw new BadRequestException(
+        'Authorization amount must be a positive integer',
       );
-      if (cached) return cached;
     }
 
-    const order = this.findById(orderId);
+    if (idempotencyKey) {
+      const idempotencyStoreKey = `preauth:${orderId}:${idempotencyKey}`;
+      const fingerprint = `${vehicleId}:${amountMinor}`;
+      const cached = getIdempotencyEntry<Order>(idempotencyStoreKey);
+
+      if (cached) {
+        if (cached.fingerprint !== fingerprint) {
+          throw new ConflictException(
+            'Idempotency key was reused with a different request',
+          );
+        }
+
+        return this.cloneOrder(cached.value);
+      }
+    }
 
     if (order.status !== OrderStatus.CREATED) {
       throw new BadRequestException('Invalid state for pre-authorization');
     }
 
+    if (
+      !this.ordersStore.reserveAuthorizedSpend(
+        vehicleId,
+        businessDate,
+        order.currency,
+        amountMinor,
+      )
+    ) {
+      throw new ConflictException('Daily fleet spend cap exceeded');
+    }
+
+    order.vehicleId = vehicleId;
+    order.authorizedAmountMinor = amountMinor;
+    order.authorizedBusinessDate = businessDate;
     this.updateStatus(order, OrderStatus.PAYMENT_AUTHORIZATION_STARTED);
     this.updateStatus(order, OrderStatus.PAYMENT_PENDING);
     this.updateStatus(order, OrderStatus.PAYMENT_AUTHORIZED);
 
     if (idempotencyKey) {
-      saveIdempotent(`preauth:${orderId}:${idempotencyKey}`, order);
+      saveIdempotencyEntry(`preauth:${orderId}:${idempotencyKey}`, {
+        fingerprint: `${vehicleId}:${amountMinor}`,
+        value: this.cloneOrder(order),
+      });
     }
 
     return order;
@@ -186,5 +230,12 @@ export class OrdersService {
       issuedAt: order.updatedAt,
     };
     this.ordersStore.save(order);
+  }
+
+  private cloneOrder(order: Order): Order {
+    return {
+      ...order,
+      invoice: order.invoice ? { ...order.invoice } : undefined,
+    };
   }
 }

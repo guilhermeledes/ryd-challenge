@@ -25,7 +25,7 @@ export class OrdersController {
 
   @Post(':id/authorize')
   authorize(@Param('id') id: string, @Body() dto: PreauthDto) {
-    return this.ordersService.preAuthorize(id, dto.idempotencyKey);
+    return this.ordersService.preAuthorize(id, dto);
   }
 
   @Put(':id/acquire')
