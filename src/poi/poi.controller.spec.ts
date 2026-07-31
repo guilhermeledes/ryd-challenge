@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { PoiController } from './poi.controller';
+import { PoiService } from './poi.service';
 
 describe('PoiController', () => {
   let controller: PoiController;
@@ -7,6 +8,7 @@ describe('PoiController', () => {
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [PoiController],
+      providers: [{ provide: PoiService, useValue: {} }],
     }).compile();
 
     controller = module.get<PoiController>(PoiController);
