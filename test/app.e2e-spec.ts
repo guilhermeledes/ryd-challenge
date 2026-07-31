@@ -46,9 +46,21 @@ describe('Fueling order flow (e2e)', () => {
       .get('/v4/pois/de-berlin-001')
       .expect(200)
       .expect(({ body }) => {
-        expect(body.timezone).toBe('Europe/Berlin');
-        expect(body.products).toEqual(
-          expect.arrayContaining([expect.objectContaining({ type: 'fuel' })]),
+        expect(body).toEqual(
+          expect.objectContaining({
+            flowType: 'AUTOMATIC',
+            paymentMethods: expect.arrayContaining(['WALLET']),
+            pumps: expect.arrayContaining([
+              expect.objectContaining({
+                id: 'pump-1',
+                productTypes: expect.arrayContaining(['fuel']),
+              }),
+            ]),
+            timezone: 'Europe/Berlin',
+            products: expect.arrayContaining([
+              expect.objectContaining({ type: 'fuel' }),
+            ]),
+          }),
         );
       });
 
@@ -157,5 +169,75 @@ describe('Fueling order flow (e2e)', () => {
         vehicleId: 'vehicle-rejection',
       })
       .expect(400);
+  });
+
+  it('requires strict authorization inputs and protects replay and cap behavior', async () => {
+    const createOrder = async () => {
+      const response = await request(app.getHttpServer())
+        .post('/v4/orders')
+        .send({
+          poiId: 'pl-warsaw-001',
+          productType: 'fuel',
+          quantity: 1,
+        })
+        .expect(201);
+
+      return response.body.id as string;
+    };
+
+    const strictOrderId = await createOrder();
+    for (const invalidAuthorization of [
+      { amountMinor: 1, vehicleId: 'vehicle-strict-inputs' },
+      { idempotencyKey: 'strict-inputs', vehicleId: 'vehicle-strict-inputs' },
+      { amountMinor: 1, idempotencyKey: 'strict-inputs' },
+    ]) {
+      await request(app.getHttpServer())
+        .post(`/v4/orders/${strictOrderId}/authorize`)
+        .send(invalidAuthorization)
+        .expect(400);
+    }
+
+    const replayOrderId = await createOrder();
+    const authorization = {
+      amountMinor: 3_500,
+      idempotencyKey: 'authorize-e2e-replay',
+      vehicleId: 'vehicle-e2e-replay',
+    };
+    const first = await request(app.getHttpServer())
+      .post(`/v4/orders/${replayOrderId}/authorize`)
+      .send(authorization)
+      .expect(201);
+    const replay = await request(app.getHttpServer())
+      .post(`/v4/orders/${replayOrderId}/authorize`)
+      .send(authorization)
+      .expect(201);
+
+    expect(replay.body).toEqual(first.body);
+
+    await request(app.getHttpServer())
+      .post(`/v4/orders/${replayOrderId}/authorize`)
+      .send({ ...authorization, amountMinor: 3_501 })
+      .expect(409);
+
+    const capOrderIds = await Promise.all([
+      createOrder(),
+      createOrder(),
+      createOrder(),
+    ]);
+    const capResults = [];
+    for (const [index, orderId] of capOrderIds.entries()) {
+      capResults.push(
+        await request(app.getHttpServer())
+          .post(`/v4/orders/${orderId}/authorize`)
+          .send({
+            amountMinor: 3_000,
+            idempotencyKey: `authorize-e2e-cap-${index}`,
+            vehicleId: 'vehicle-e2e-cap',
+          }),
+      );
+    }
+
+    expect(capResults.filter(({ status }) => status === 201)).toHaveLength(2);
+    expect(capResults.filter(({ status }) => status === 409)).toHaveLength(1);
   });
 });
