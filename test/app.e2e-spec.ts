@@ -3,6 +3,11 @@ import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import { AppModule } from './../src/app.module';
 
+function expectUtcTimestamp(value: string) {
+  expect(value).toEqual(expect.any(String));
+  expect(new Date(value).toISOString()).toBe(value);
+}
+
 describe('Fueling order flow (e2e)', () => {
   let app: INestApplication;
 
@@ -37,12 +42,24 @@ describe('Fueling order flow (e2e)', () => {
       ]),
     );
 
+    await request(app.getHttpServer())
+      .get('/v4/pois/de-berlin-001')
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body.timezone).toBe('Europe/Berlin');
+        expect(body.products).toEqual(
+          expect.arrayContaining([expect.objectContaining({ type: 'fuel' })]),
+        );
+      });
+
     const orderResponse = await request(app.getHttpServer())
       .post('/v4/orders')
       .send({
         poiId: 'de-berlin-001',
         productType: 'fuel',
         quantity: 2,
+        voucherPercent: 10,
+        odometer: 12345.6,
       })
       .expect(201);
 
@@ -51,31 +68,39 @@ describe('Fueling order flow (e2e)', () => {
       expect.objectContaining({
         poiId: 'de-berlin-001',
         totalAmountMinor: 350,
+        discountPercent: 10,
+        discountAmountMinor: 35,
+        amountDueMinor: 315,
         currency: 'EUR',
         status: 'CREATED',
       }),
     );
-    expect(createdOrder.createdAt).toEqual(expect.any(String));
-    expect(new Date(createdOrder.createdAt).toISOString()).toBe(
-      createdOrder.createdAt,
-    );
+    expectUtcTimestamp(createdOrder.createdAt);
+    expectUtcTimestamp(createdOrder.updatedAt);
+    expect(createdOrder.businessDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 
     const authorizedOrder = await request(app.getHttpServer())
       .post(`/v4/orders/${createdOrder.id}/authorize`)
       .send({ idempotencyKey: 'authorize-happy-path' })
       .expect(201);
     expect(authorizedOrder.body.status).toBe('PAYMENT_AUTHORIZED');
+    expectUtcTimestamp(authorizedOrder.body.createdAt);
+    expectUtcTimestamp(authorizedOrder.body.updatedAt);
 
     const acquiredOrder = await request(app.getHttpServer())
       .put(`/v4/orders/${createdOrder.id}/acquire`)
       .send({ idempotencyKey: 'acquire-happy-path' })
       .expect(200);
     expect(acquiredOrder.body.status).toBe('PRODUCT_PENDING');
+    expectUtcTimestamp(acquiredOrder.body.createdAt);
+    expectUtcTimestamp(acquiredOrder.body.updatedAt);
 
     const acquiredAfterPolling = await request(app.getHttpServer())
       .get(`/v4/orders/${createdOrder.id}`)
       .expect(200);
     expect(acquiredAfterPolling.body.status).toBe('PRODUCT_ACQUIRED');
+    expectUtcTimestamp(acquiredAfterPolling.body.createdAt);
+    expectUtcTimestamp(acquiredAfterPolling.body.updatedAt);
 
     const completedOrder = await request(app.getHttpServer())
       .get(`/v4/orders/${createdOrder.id}`)
@@ -83,13 +108,20 @@ describe('Fueling order flow (e2e)', () => {
     expect(completedOrder.body.status).toBe('COMPLETED');
     expect(completedOrder.body.invoice).toEqual({
       id: `invoice-${createdOrder.id}`,
-      amountMinor: 350,
+      amountMinor: 315,
       currency: 'EUR',
       issuedAt: completedOrder.body.updatedAt,
     });
-    expect(new Date(completedOrder.body.updatedAt).toISOString()).toBe(
-      completedOrder.body.updatedAt,
-    );
+    expectUtcTimestamp(completedOrder.body.createdAt);
+    expectUtcTimestamp(completedOrder.body.updatedAt);
+    expectUtcTimestamp(completedOrder.body.invoice.issuedAt);
+
+    const odometerResponse = await request(app.getHttpServer())
+      .patch(`/events/fastlane-topup/${createdOrder.id}`)
+      .send({ odometer: 12350.1 })
+      .expect(200);
+    expect(odometerResponse.body.odometer).toBe(12350.1);
+    expectUtcTimestamp(odometerResponse.body.odometerUpdatedAt);
   });
 
   it('rejects authorizing an already-authorized order', async () => {
