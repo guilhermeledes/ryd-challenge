@@ -34,8 +34,9 @@ The current implementation exposes the in-memory Section 1 flow under `/v4`:
 - `POST /v4/orders/:id/authorize`
 - `PUT /v4/orders/:id/acquire`
 - `GET /v4/orders/:id`
+- `PATCH /events/fastlane-topup/:orderId`
 
-Authorization completes synchronously. Acquisition returns `PRODUCT_PENDING`; the first order poll returns `PRODUCT_ACQUIRED`, and the next poll lazily settles the order as `COMPLETED` with an invoice containing the total amount in minor units. P1 concurrency, timezone/DST, and voucher behavior are not yet implemented.
+Authorization completes synchronously. Acquisition returns `PRODUCT_PENDING`; the first order poll returns `PRODUCT_ACQUIRED`, and the next poll lazily settles the order as `COMPLETED` with an invoice containing the discounted amount in minor units. Orders persist UTC timestamps and the POI-local business date using the POI IANA timezone. Voucher percentages use decimal arithmetic and round the discount half up to the nearest minor unit. P1 concurrency and fleet-limit behavior are not yet implemented.
 
 ## Project setup
 
