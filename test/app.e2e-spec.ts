@@ -172,8 +172,15 @@ describe('Fueling order flow (e2e)', () => {
   });
 
   it('requires strict authorization inputs and protects replay and cap behavior', async () => {
+    await app.listen(0, '127.0.0.1');
+    const address = app.getHttpServer().address();
+    if (!address || typeof address === 'string') {
+      throw new Error('Expected the E2E server to listen on a TCP port');
+    }
+
+    const api = () => request(`http://127.0.0.1:${address.port}`);
     const createOrder = async () => {
-      const response = await request(app.getHttpServer())
+      const response = await api()
         .post('/v4/orders')
         .send({
           poiId: 'pl-warsaw-001',
@@ -191,7 +198,7 @@ describe('Fueling order flow (e2e)', () => {
       { idempotencyKey: 'strict-inputs', vehicleId: 'vehicle-strict-inputs' },
       { amountMinor: 1, idempotencyKey: 'strict-inputs' },
     ]) {
-      await request(app.getHttpServer())
+      await api()
         .post(`/v4/orders/${strictOrderId}/authorize`)
         .send(invalidAuthorization)
         .expect(400);
@@ -203,18 +210,18 @@ describe('Fueling order flow (e2e)', () => {
       idempotencyKey: 'authorize-e2e-replay',
       vehicleId: 'vehicle-e2e-replay',
     };
-    const first = await request(app.getHttpServer())
+    const first = await api()
       .post(`/v4/orders/${replayOrderId}/authorize`)
       .send(authorization)
       .expect(201);
-    const replay = await request(app.getHttpServer())
+    const replay = await api()
       .post(`/v4/orders/${replayOrderId}/authorize`)
       .send(authorization)
       .expect(201);
 
     expect(replay.body).toEqual(first.body);
 
-    await request(app.getHttpServer())
+    await api()
       .post(`/v4/orders/${replayOrderId}/authorize`)
       .send({ ...authorization, amountMinor: 3_501 })
       .expect(409);
@@ -224,20 +231,24 @@ describe('Fueling order flow (e2e)', () => {
       createOrder(),
       createOrder(),
     ]);
-    const capResults = [];
-    for (const [index, orderId] of capOrderIds.entries()) {
-      capResults.push(
-        await request(app.getHttpServer())
+    const capResults = await Promise.all(
+      capOrderIds.map((orderId, index) =>
+        api()
           .post(`/v4/orders/${orderId}/authorize`)
           .send({
             amountMinor: 3_000,
             idempotencyKey: `authorize-e2e-cap-${index}`,
             vehicleId: 'vehicle-e2e-cap',
           }),
-      );
-    }
+      ),
+    );
 
     expect(capResults.filter(({ status }) => status === 201)).toHaveLength(2);
     expect(capResults.filter(({ status }) => status === 409)).toHaveLength(1);
+    expect(
+      capResults
+        .filter(({ status }) => status === 201)
+        .reduce((total, { body }) => total + body.authorizedAmountMinor, 0),
+    ).toBe(6_000);
   });
 });
