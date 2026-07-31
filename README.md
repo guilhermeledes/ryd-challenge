@@ -33,6 +33,20 @@ npm run build
 - Persistence is in memory; no database is required.
 - Settlement occurs on the second order poll after acquisition. The invoice amount is the post-discount amount.
 
+### Track A: authorization safety
+
+Authorization accepts `vehicleId`, `amountMinor`, and `idempotencyKey`.
+The same key and request returns the original authorization snapshot; reusing
+the key with a different vehicle or amount returns a conflict. Each successful
+authorization reserves against an 8,000 minor-unit daily cap keyed by vehicle,
+POI-local `businessDate`, and currency.
+
+The in-memory reservation check and write are one synchronous operation in the
+Node.js process, so `Promise.all` requests cannot interleave between the check
+and reservation. A production version should move the reservation and
+idempotency record into a durable transactional store with a conditional
+update or row lock.
+
 ### Date and time
 
 - Every persisted and returned timestamp uses `Date.toISOString()`, so it is
@@ -64,4 +78,7 @@ npm run build
 
 ## Scope
 
-Section 1 is implemented with success, rejection, timestamp, precision, invoice, and Warsaw DST tests. P1 concurrency/idempotency conflict handling, fleet limits, lifecycle reconstruction, and settlement bug-hunt tracks are intentionally deferred.
+Section 1 and P1 Track A are implemented with success, rejection, timestamp,
+precision, invoice, Warsaw DST, idempotency, and concurrency-cap tests. P1
+Tracks B and C and the optional P2 conceptual sections are intentionally
+deferred.
