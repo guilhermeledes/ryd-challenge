@@ -81,7 +81,11 @@ describe('Fueling order flow (e2e)', () => {
 
     const authorizedOrder = await request(app.getHttpServer())
       .post(`/v4/orders/${createdOrder.id}/authorize`)
-      .send({ idempotencyKey: 'authorize-happy-path' })
+      .send({
+        amountMinor: 315,
+        idempotencyKey: 'authorize-happy-path',
+        vehicleId: 'vehicle-happy-path',
+      })
       .expect(201);
     expect(authorizedOrder.body.status).toBe('PAYMENT_AUTHORIZED');
     expectUtcTimestamp(authorizedOrder.body.createdAt);
@@ -138,12 +142,20 @@ describe('Fueling order flow (e2e)', () => {
 
     await request(app.getHttpServer())
       .post(`/v4/orders/${orderId}/authorize`)
-      .send({})
+      .send({
+        amountMinor: 720,
+        idempotencyKey: 'authorize-rejection-second',
+        vehicleId: 'vehicle-rejection',
+      })
       .expect(201);
 
     await request(app.getHttpServer())
       .post(`/v4/orders/${orderId}/authorize`)
-      .send({})
+      .send({
+        amountMinor: 720,
+        idempotencyKey: 'authorize-rejection',
+        vehicleId: 'vehicle-rejection',
+      })
       .expect(400);
   });
 });
