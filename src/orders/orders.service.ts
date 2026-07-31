@@ -6,9 +6,13 @@ import {
 import { randomUUID } from 'crypto';
 import { PoiService } from '../poi/poi.service';
 import { saveIdempotent, getIdempotent } from '../shared/domain/idempotency';
-import { Currency, multiplyMinor } from '../shared/domain/money';
+import {
+  Currency,
+  multiplyMinor,
+  percentageDiscountMinor,
+} from '../shared/domain/money';
 import { OrderStatus } from '../shared/domain/order-status';
-import { nowIso } from '../shared/utils/timezone';
+import { localCalendarDate, nowIso } from '../shared/utils/timezone';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { OrdersStore } from './store/orders.store';
 import { Order } from './models/order.model';
@@ -29,6 +33,12 @@ export class OrdersService {
     }
 
     const totalAmountMinor = multiplyMinor(product.priceMinor, dto.quantity);
+    const discountPercent = dto.voucherPercent ?? 0;
+    const discountAmountMinor = percentageDiscountMinor(
+      totalAmountMinor,
+      discountPercent,
+    );
+    const createdAt = nowIso();
 
     const order: Order = {
       id: randomUUID(),
@@ -37,10 +47,15 @@ export class OrdersService {
       quantity: dto.quantity,
       unitPriceMinor: product.priceMinor,
       totalAmountMinor,
+      discountPercent,
+      discountAmountMinor,
+      amountDueMinor: totalAmountMinor - discountAmountMinor,
       currency: poi.currency as Currency,
       status: OrderStatus.CREATED,
-      createdAt: nowIso(),
+      createdAt,
       updatedAt: nowIso(),
+      businessDate: localCalendarDate(createdAt, poi.timezone),
+      odometer: dto.odometer,
     };
 
     return this.ordersStore.save(order);
@@ -70,15 +85,15 @@ export class OrdersService {
 
   preAuthorize(orderId: string, idempotencyKey?: string) {
     if (idempotencyKey) {
-      const cached = getIdempotent<Order>(`preauth:${orderId}:${idempotencyKey}`);
+      const cached = getIdempotent<Order>(
+        `preauth:${orderId}:${idempotencyKey}`,
+      );
       if (cached) return cached;
     }
 
     const order = this.findById(orderId);
 
-    if (
-      order.status !== OrderStatus.CREATED
-    ) {
+    if (order.status !== OrderStatus.CREATED) {
       throw new BadRequestException('Invalid state for pre-authorization');
     }
 
@@ -95,17 +110,15 @@ export class OrdersService {
 
   acquireProduct(orderId: string, idempotencyKey?: string) {
     if (idempotencyKey) {
-      const cached = getIdempotent<Order>(`acquire:${orderId}:${idempotencyKey}`);
+      const cached = getIdempotent<Order>(
+        `acquire:${orderId}:${idempotencyKey}`,
+      );
       if (cached) return cached;
     }
 
     const order = this.findById(orderId);
 
-    if (
-      ![
-        OrderStatus.PAYMENT_AUTHORIZED,
-      ].includes(order.status)
-    ) {
+    if (![OrderStatus.PAYMENT_AUTHORIZED].includes(order.status)) {
       throw new BadRequestException('Invalid state for product acquisition');
     }
 
@@ -121,7 +134,9 @@ export class OrdersService {
 
   settle(orderId: string, idempotencyKey?: string) {
     if (idempotencyKey) {
-      const cached = getIdempotent<Order>(`settle:${orderId}:${idempotencyKey}`);
+      const cached = getIdempotent<Order>(
+        `settle:${orderId}:${idempotencyKey}`,
+      );
       if (cached) return cached;
     }
 
@@ -132,6 +147,22 @@ export class OrdersService {
     if (idempotencyKey) {
       saveIdempotent(`settle:${orderId}:${idempotencyKey}`, order);
     }
+
+    return order;
+  }
+
+  updateOdometer(orderId: string, odometer: number) {
+    const order = this.findById(orderId);
+
+    if (order.status !== OrderStatus.COMPLETED) {
+      throw new BadRequestException(
+        'Odometer can only be updated after settlement',
+      );
+    }
+
+    order.odometer = odometer;
+    order.odometerUpdatedAt = nowIso();
+    this.ordersStore.save(order);
 
     return order;
   }
@@ -150,7 +181,7 @@ export class OrdersService {
     this.updateStatus(order, OrderStatus.COMPLETED);
     order.invoice = {
       id: `invoice-${order.id}`,
-      amountMinor: order.totalAmountMinor,
+      amountMinor: order.amountDueMinor,
       currency: order.currency,
       issuedAt: order.updatedAt,
     };

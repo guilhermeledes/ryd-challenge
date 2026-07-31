@@ -15,9 +15,15 @@ export interface Order {
   quantity: number;
   unitPriceMinor: number;
   totalAmountMinor: number;
+  discountPercent: number;
+  discountAmountMinor: number;
+  amountDueMinor: number;
   currency: Currency;
   status: OrderStatus;
   createdAt: string;
   updatedAt: string;
+  businessDate: string;
+  odometer?: number;
+  odometerUpdatedAt?: string;
   invoice?: Invoice;
 }

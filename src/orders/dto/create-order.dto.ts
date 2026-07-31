@@ -1,4 +1,12 @@
-import { IsIn, IsNumber, IsPositive, IsString } from 'class-validator';
+import {
+  IsIn,
+  IsNumber,
+  IsOptional,
+  IsPositive,
+  IsString,
+  Max,
+  Min,
+} from 'class-validator';
 
 export class CreateOrderDto {
   @IsString()
@@ -10,4 +18,15 @@ export class CreateOrderDto {
   @IsNumber()
   @IsPositive()
   quantity!: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  voucherPercent?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  odometer?: number;
 }
