@@ -25,6 +25,18 @@
 
 [Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
 
+## Fueling flow
+
+The current implementation exposes the in-memory Section 1 flow under `/v4`:
+
+- `GET /v4/pois` and `GET /v4/pois/:id`
+- `POST /v4/orders`
+- `POST /v4/orders/:id/authorize`
+- `PUT /v4/orders/:id/acquire`
+- `GET /v4/orders/:id`
+
+Authorization completes synchronously. Acquisition returns `PRODUCT_PENDING`; the first order poll returns `PRODUCT_ACQUIRED`, and the next poll lazily settles the order as `COMPLETED` with an invoice containing the total amount in minor units. P1 concurrency, timezone/DST, and voucher behavior are not yet implemented.
+
 ## Project setup
 
 ```bash
