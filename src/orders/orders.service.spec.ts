@@ -16,10 +16,6 @@ describe('OrdersService', () => {
     store = module.get<OrdersStore>(OrdersStore);
   });
 
-  it('should be defined', () => {
-    expect(service).toBeDefined();
-  });
-
   it('replays an authorization and rejects a reused key with a different request', () => {
     const order = service.create({
       poiId: 'de-berlin-001',
