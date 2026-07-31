@@ -4,8 +4,6 @@ import { PoiModule } from './poi/poi.module';
 import { SharedModule } from './shared/shared.module';
 
 @Module({
-  imports: [OrdersModule, PoiModule, SharedModule],
-  controllers: [],
-  providers: [],
+  imports: [SharedModule, PoiModule, OrdersModule],
 })
 export class AppModule {}
