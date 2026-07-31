@@ -23,6 +23,9 @@ export interface Order {
   createdAt: string;
   updatedAt: string;
   businessDate: string;
+  vehicleId?: string;
+  authorizedAmountMinor?: number;
+  authorizedBusinessDate?: string;
   odometer?: number;
   odometerUpdatedAt?: string;
   invoice?: Invoice;
