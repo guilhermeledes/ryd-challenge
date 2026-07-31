@@ -1,16 +1,15 @@
-import { IsInt, IsOptional, IsString, Min } from 'class-validator';
+import { IsInt, IsNotEmpty, IsString, Min } from 'class-validator';
 
 export class PreauthDto {
-  @IsOptional()
   @IsString()
-  idempotencyKey?: string;
+  @IsNotEmpty()
+  idempotencyKey!: string;
 
-  @IsOptional()
   @IsString()
-  vehicleId?: string;
+  @IsNotEmpty()
+  vehicleId!: string;
 
-  @IsOptional()
   @IsInt()
   @Min(1)
-  amountMinor?: number;
+  amountMinor!: number;
 }

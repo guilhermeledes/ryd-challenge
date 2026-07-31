@@ -93,8 +93,8 @@ export class OrdersService {
   preAuthorize(orderId: string, dto: PreauthDto) {
     const order = this.findById(orderId);
     const poi = this.poiService.findById(order.poiId);
-    const amountMinor = dto.amountMinor ?? order.amountDueMinor;
-    const vehicleId = dto.vehicleId ?? order.vehicleId ?? `order:${order.id}`;
+    const amountMinor = dto.amountMinor;
+    const vehicleId = dto.vehicleId;
     const businessDate = localCalendarDate(nowIso(), poi.timezone);
     const idempotencyKey = dto.idempotencyKey;
 
@@ -104,20 +104,18 @@ export class OrdersService {
       );
     }
 
-    if (idempotencyKey) {
-      const idempotencyStoreKey = `preauth:${orderId}:${idempotencyKey}`;
-      const fingerprint = `${vehicleId}:${amountMinor}`;
-      const cached = getIdempotencyEntry<Order>(idempotencyStoreKey);
+    const idempotencyStoreKey = `preauth:${orderId}:${idempotencyKey}`;
+    const fingerprint = `${vehicleId}:${amountMinor}`;
+    const cached = getIdempotencyEntry<Order>(idempotencyStoreKey);
 
-      if (cached) {
-        if (cached.fingerprint !== fingerprint) {
-          throw new ConflictException(
-            'Idempotency key was reused with a different request',
-          );
-        }
-
-        return this.cloneOrder(cached.value);
+    if (cached) {
+      if (cached.fingerprint !== fingerprint) {
+        throw new ConflictException(
+          'Idempotency key was reused with a different request',
+        );
       }
+
+      return this.cloneOrder(cached.value);
     }
 
     if (order.status !== OrderStatus.CREATED) {
@@ -142,12 +140,10 @@ export class OrdersService {
     this.updateStatus(order, OrderStatus.PAYMENT_PENDING);
     this.updateStatus(order, OrderStatus.PAYMENT_AUTHORIZED);
 
-    if (idempotencyKey) {
-      saveIdempotencyEntry(`preauth:${orderId}:${idempotencyKey}`, {
-        fingerprint: `${vehicleId}:${amountMinor}`,
-        value: this.cloneOrder(order),
-      });
-    }
+    saveIdempotencyEntry(idempotencyStoreKey, {
+      fingerprint,
+      value: this.cloneOrder(order),
+    });
 
     return order;
   }
